@@ -55,3 +55,37 @@ def test_trainer_returns_probability_scores_and_metrics_for_test_period() -> Non
     assert result.test_scores["score_probability"].between(0, 1).all()
     assert result.test_scores["score_rank"].ge(1).all()
     assert result.test_scores["trade_date"].min() >= pd.Timestamp("2024-01-01")
+
+
+def test_trainer_refits_and_scores_latest_clean_trade_date() -> None:
+    from a_share_quant.modeling import LightGBMTrainer, TemporalSplitConfig
+
+    trainer = LightGBMTrainer()
+    trained = trainer.train(
+        _labeled_frame(),
+        TemporalSplitConfig(train_end="2022-12-31", validation_end="2023-12-31", purge_trade_days=20),
+    )
+    latest = trainer.refit_and_score_latest(
+        _labeled_frame(),
+        _clean_bars(),
+        {f"{number:06d}" for number in range(1, 7)},
+        trained,
+    )
+
+    assert latest["trade_date"].nunique() == 1
+    assert latest["trade_date"].iloc[0] == pd.Timestamp("2024-03-01")
+    assert latest["score_probability"].between(0, 1).all()
+    assert latest["score_rank"].tolist() == list(range(1, 7))
+
+
+def _clean_bars() -> pd.DataFrame:
+    dates = pd.bdate_range("2024-01-01", periods=45)
+    rows: list[dict[str, object]] = []
+    for day, trade_date in enumerate(dates):
+        for number in range(1, 7):
+            close = 10.0 * (1.0 + number / 100) ** day
+            rows.append(
+                {"trade_date": trade_date, "symbol": f"{number:06d}", "open": close, "high": close, "low": close,
+                 "close": close, "volume": 1000.0, "amount": close * 1000}
+            )
+    return pd.DataFrame(rows)

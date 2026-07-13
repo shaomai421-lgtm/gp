@@ -7,9 +7,14 @@ from math import ceil
 
 import pandas as pd
 from lightgbm import LGBMClassifier, early_stopping
-from sklearn.metrics import accuracy_score, average_precision_score, log_loss, roc_auc_score  # type: ignore[import-untyped]
+from sklearn.metrics import (  # type: ignore[import-untyped]
+    accuracy_score,
+    average_precision_score,
+    log_loss,
+    roc_auc_score,
+)
 
-from a_share_quant.data.features import FEATURE_COLUMNS
+from a_share_quant.data.features import FEATURE_COLUMNS, FeatureLabelBuilder
 from a_share_quant.exceptions import ProviderDataError
 
 
@@ -79,6 +84,36 @@ class LightGBMTrainer:
         ).astype("int64")
         metrics = self._metrics(scores)
         return TrainingResult(model, split, metrics, scores, best_iteration)
+
+    def refit_and_score_latest(
+        self,
+        labeled_frame: pd.DataFrame,
+        clean_frame: pd.DataFrame,
+        universe_symbols: set[str],
+        trained: TrainingResult,
+    ) -> pd.DataFrame:
+        """Refit on non-test labels and score the latest trade date from clean bars."""
+        refit_frame = pd.concat([trained.split.train, trained.split.validation], ignore_index=True)
+        model = LGBMClassifier(
+            objective="binary",
+            n_estimators=trained.best_iteration,
+            learning_rate=0.05,
+            num_leaves=31,
+            random_state=42,
+            n_jobs=1,
+            verbosity=-1,
+        )
+        model.fit(refit_frame.loc[:, FEATURE_COLUMNS], refit_frame["target_top_20pct"])
+        feature_frame = FeatureLabelBuilder().build_scoring_frame(clean_frame, universe_symbols)
+        latest_date = feature_frame["trade_date"].max()
+        latest = feature_frame.loc[
+            feature_frame["trade_date"] == latest_date, ["trade_date", "symbol", *FEATURE_COLUMNS]
+        ].copy()
+        latest["score_probability"] = model.predict_proba(latest.loc[:, FEATURE_COLUMNS])[:, 1]
+        latest["score_rank"] = latest["score_probability"].rank(method="first", ascending=False).astype("int64")
+        return latest.loc[:, ["trade_date", "symbol", "score_probability", "score_rank"]].sort_values(
+            "score_rank"
+        ).reset_index(drop=True)
 
     @staticmethod
     def _metrics(scores: pd.DataFrame) -> dict[str, float]:
