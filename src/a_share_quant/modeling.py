@@ -1,0 +1,126 @@
+"""Time-safe LightGBM model training and stock-score generation."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from math import ceil
+
+import pandas as pd
+from lightgbm import LGBMClassifier, early_stopping
+from sklearn.metrics import accuracy_score, average_precision_score, log_loss, roc_auc_score  # type: ignore[import-untyped]
+
+from a_share_quant.data.features import FEATURE_COLUMNS
+from a_share_quant.exceptions import ProviderDataError
+
+
+@dataclass(frozen=True)
+class TemporalSplitConfig:
+    """Year boundaries and label-horizon purge window for model evaluation."""
+
+    train_end: str = "2022-12-31"
+    validation_end: str = "2024-12-31"
+    purge_trade_days: int = 20
+
+
+@dataclass(frozen=True)
+class TemporalSplit:
+    """Leakage-safe chronological data partitions."""
+
+    train: pd.DataFrame
+    validation: pd.DataFrame
+    test: pd.DataFrame
+
+
+@dataclass(frozen=True)
+class TrainingResult:
+    """Fitted estimator, independent scores, and evaluation metrics."""
+
+    model: LGBMClassifier
+    split: TemporalSplit
+    metrics: dict[str, float]
+    test_scores: pd.DataFrame
+    best_iteration: int
+
+
+class LightGBMTrainer:
+    """Fit a binary classifier using chronological train-validation-test data."""
+
+    def train(self, frame: pd.DataFrame, config: TemporalSplitConfig) -> TrainingResult:
+        """Fit on the training partition and evaluate only on the independent test partition."""
+        required = [*FEATURE_COLUMNS, "target_top_20pct"]
+        missing = [column for column in required if column not in frame.columns]
+        if missing:
+            raise ProviderDataError(f"模型数据缺少字段: {', '.join(missing)}")
+        split = split_labeled_frame(frame, config)
+        if split.train.empty or split.validation.empty or split.test.empty:
+            raise ProviderDataError("模型时间分段为空")
+        model = LGBMClassifier(
+            objective="binary",
+            n_estimators=500,
+            learning_rate=0.05,
+            num_leaves=31,
+            random_state=42,
+            n_jobs=1,
+            verbosity=-1,
+        )
+        model.fit(
+            split.train.loc[:, FEATURE_COLUMNS],
+            split.train["target_top_20pct"],
+            eval_set=[(split.validation.loc[:, FEATURE_COLUMNS], split.validation["target_top_20pct"])],
+            eval_metric="binary_logloss",
+            callbacks=[early_stopping(30, verbose=False)],
+        )
+        best_iteration = int(model.best_iteration_ or model.n_estimators)
+        probabilities = model.predict_proba(split.test.loc[:, FEATURE_COLUMNS], num_iteration=best_iteration)[:, 1]
+        scores = split.test.loc[:, ["trade_date", "symbol", "target_top_20pct"]].copy()
+        scores["score_probability"] = probabilities
+        scores["score_rank"] = scores.groupby("trade_date")["score_probability"].rank(
+            method="first", ascending=False
+        ).astype("int64")
+        metrics = self._metrics(scores)
+        return TrainingResult(model, split, metrics, scores, best_iteration)
+
+    @staticmethod
+    def _metrics(scores: pd.DataFrame) -> dict[str, float]:
+        target = scores["target_top_20pct"]
+        probability = scores["score_probability"]
+        daily_count = scores.groupby("trade_date")["symbol"].transform("size")
+        top_decile = scores.loc[scores["score_rank"] <= daily_count.map(lambda count: ceil(int(count) * 0.1))]
+        return {
+            "roc_auc": float(roc_auc_score(target, probability)),
+            "pr_auc": float(average_precision_score(target, probability)),
+            "log_loss": float(log_loss(target, probability, labels=[0, 1])),
+            "accuracy": float(accuracy_score(target, probability >= 0.5)),
+            "top_decile_hit_rate": float(top_decile["target_top_20pct"].mean()),
+        }
+
+
+def split_labeled_frame(frame: pd.DataFrame, config: TemporalSplitConfig) -> TemporalSplit:
+    """Split label rows by date and purge the horizon preceding each boundary."""
+    if "trade_date" not in frame.columns:
+        raise ProviderDataError("模型数据缺少 trade_date 字段")
+    working = frame.copy()
+    working["trade_date"] = pd.to_datetime(working["trade_date"], errors="coerce")
+    if working["trade_date"].isna().any():
+        raise ProviderDataError("模型数据包含无法解析的 trade_date")
+    dates = pd.DatetimeIndex(sorted(working["trade_date"].unique()))
+    train_boundary = pd.Timestamp(config.train_end)
+    validation_boundary = pd.Timestamp(config.validation_end)
+    if train_boundary >= validation_boundary or config.purge_trade_days < 1:
+        raise ValueError("时间切分边界或净化窗口无效")
+    train_dates = dates[dates <= train_boundary]
+    validation_dates = dates[(dates > train_boundary) & (dates <= validation_boundary)]
+    test_dates = dates[dates > validation_boundary]
+    if (
+        len(train_dates) <= config.purge_trade_days
+        or len(validation_dates) <= config.purge_trade_days
+        or test_dates.empty
+    ):
+        raise ProviderDataError("模型数据不足以完成时间切分")
+    train_keep = train_dates[: -config.purge_trade_days]
+    validation_keep = validation_dates[: -config.purge_trade_days]
+    return TemporalSplit(
+        train=working.loc[working["trade_date"].isin(train_keep)].reset_index(drop=True),
+        validation=working.loc[working["trade_date"].isin(validation_keep)].reset_index(drop=True),
+        test=working.loc[working["trade_date"].isin(test_dates)].reset_index(drop=True),
+    )

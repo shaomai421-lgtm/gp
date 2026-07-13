@@ -1,5 +1,6 @@
 akshare>=1.18,<2.0
 lightgbm>=4.0,<5.0
+scikit-learn>=1.4,<2.0
 pandas>=2.2,<3.0
 pyarrow>=16.0,<20.0
 PyYAML>=6.0,<7.0

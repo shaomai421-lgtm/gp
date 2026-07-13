@@ -65,6 +65,12 @@ class FeatureLabelBuilder:
     def __init__(self, metadata_dir: Path = Path("data/metadata")) -> None:
         self._metadata_dir = metadata_dir
 
+    def build_scoring_frame(self, clean_frame: pd.DataFrame, universe_symbols: Collection[str]) -> pd.DataFrame:
+        """Return current-date feature rows without requiring a future-return label."""
+        working = self._feature_values(clean_frame, universe_symbols)
+        columns = ["trade_date", "symbol", "close", *FEATURE_COLUMNS]
+        return working.dropna(subset=FEATURE_COLUMNS).loc[:, columns].reset_index(drop=True)
+
     def build(
         self, clean_dir: Path, universe_symbols: Collection[str], output_dir: Path
     ) -> FeatureLabelResult:
@@ -114,6 +120,44 @@ class FeatureLabelBuilder:
         self, clean_frame: pd.DataFrame, universe_symbols: Collection[str]
     ) -> FeatureFrameResult:
         """Return a labeled frame without changing the supplied market data."""
+        filtered = self._feature_values(clean_frame, universe_symbols)
+        grouped = filtered.groupby("symbol", group_keys=False, sort=False)
+        filtered["future_return_20d"] = grouped["close"].shift(-20) / filtered["close"] - 1
+        complete = filtered.dropna(subset=[*FEATURE_COLUMNS, "future_return_20d"]).copy()
+        if complete.empty:
+            return FeatureFrameResult(self._empty_frame(), len(clean_frame), len(clean_frame), FEATURE_COLUMNS)
+        complete["excess_return_20d"] = complete["future_return_20d"] - complete.groupby("trade_date")[
+            "future_return_20d"
+        ].transform("mean")
+        counts = complete.groupby("trade_date")["symbol"].transform("size")
+        complete = complete.loc[counts >= 5].copy()
+        if complete.empty:
+            return FeatureFrameResult(self._empty_frame(), len(clean_frame), len(clean_frame), FEATURE_COLUMNS)
+        ranks = complete.groupby("trade_date")["excess_return_20d"].rank(method="first", ascending=False)
+        thresholds = complete.groupby("trade_date")["symbol"].transform("size").map(
+            lambda count: ceil(int(count) * 0.2)
+        )
+        complete["target_top_20pct"] = (ranks <= thresholds).astype("int64")
+        columns = [
+            "trade_date",
+            "symbol",
+            "close",
+            *FEATURE_COLUMNS,
+            "future_return_20d",
+            "excess_return_20d",
+            "target_top_20pct",
+        ]
+        output = complete.loc[:, columns].sort_values(["trade_date", "symbol"], kind="stable").reset_index(drop=True)
+        LOGGER.info(
+            "Feature labels built: input=%s, output=%s, symbols=%s",
+            len(clean_frame),
+            len(output),
+            output["symbol"].nunique(),
+        )
+        return FeatureFrameResult(output, len(clean_frame), len(clean_frame) - len(output), FEATURE_COLUMNS)
+
+    @staticmethod
+    def _feature_values(clean_frame: pd.DataFrame, universe_symbols: Collection[str]) -> pd.DataFrame:
         missing_columns = [column for column in REQUIRED_COLUMNS if column not in clean_frame.columns]
         if missing_columns:
             raise ProviderDataError(f"特征输入缺少字段: {', '.join(missing_columns)}")
@@ -146,6 +190,8 @@ class FeatureLabelBuilder:
         amount_ma_5 = grouped["amount"].transform(lambda series: series.rolling(5).mean())
         filtered["volume_ratio_5"] = filtered["volume"] / volume_ma_5 - 1
         filtered["turnover_ratio_5"] = filtered["amount"] / amount_ma_5 - 1
+        return filtered
+        """
         filtered["future_return_20d"] = grouped["close"].shift(-20) / filtered["close"] - 1
         complete = filtered.dropna(subset=[*FEATURE_COLUMNS, "future_return_20d"]).copy()
         if complete.empty:
@@ -179,6 +225,7 @@ class FeatureLabelBuilder:
             output["symbol"].nunique(),
         )
         return FeatureFrameResult(output, len(clean_frame), len(clean_frame) - len(output), FEATURE_COLUMNS)
+        """
 
     @staticmethod
     def _empty_frame() -> pd.DataFrame:

@@ -75,6 +75,17 @@ def test_build_frame_rejects_missing_columns_and_duplicate_keys() -> None:
         FeatureLabelBuilder().build_frame(pd.concat([frame, frame.iloc[[0]]]), {"000001"})
 
 
+def test_build_scoring_frame_keeps_latest_rows_without_future_labels() -> None:
+    from a_share_quant.data.features import FeatureLabelBuilder
+
+    frame = _bars()
+    result = FeatureLabelBuilder().build_scoring_frame(frame, {f"{number:06d}" for number in range(1, 6)})
+
+    assert result["trade_date"].max() == frame["trade_date"].max()
+    assert "target_top_20pct" not in result.columns
+    assert result["trade_date"].min() == pd.Timestamp("2024-01-29")
+
+
 def test_build_writes_year_partition_report_and_manifest(tmp_path: Path) -> None:
     from a_share_quant.data.features import FeatureLabelBuilder
 
