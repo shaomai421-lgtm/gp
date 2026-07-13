@@ -13,3 +13,7 @@ class ProviderDataError(AShareQuantError):
 
 class StorageError(AShareQuantError):
     """Raised when local data cannot be persisted safely."""
+
+
+class BacktestError(AShareQuantError):
+    """Raised when a backtest input or simulated order is invalid."""
