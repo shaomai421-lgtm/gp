@@ -137,7 +137,8 @@ def test_download_universe_normalizes_english_source_columns_before_writing(tmp_
 
     stored = pd.read_parquet(tmp_path / "raw" / "symbol=000001" / "year=2024" / "data.parquet")
     assert report.downloaded_symbols == ("000001", "000002")
-    assert {"日期", "开盘", "最高", "最低", "收盘", "成交量", "成交额"}.issubset(stored.columns)
+    assert {"日期", "股票代码", "开盘", "最高", "最低", "收盘", "成交量", "成交额"}.issubset(stored.columns)
+    assert stored["股票代码"].tolist() == ["000001"]
 
 
 def test_download_universe_logs_progress_for_each_symbol(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

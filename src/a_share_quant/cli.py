@@ -19,6 +19,7 @@ from a_share_quant.config import load_config
 from a_share_quant.data.cleaner import MarketDataCleaner
 from a_share_quant.data.downloader import AkShareProvider, DownloadReport, MarketDataDownloader
 from a_share_quant.data.integrity import DataIntegrityChecker, QualityReport
+from a_share_quant.exceptions import AShareQuantError
 
 LOGGER = logging.getLogger(__name__)
 
@@ -35,8 +36,15 @@ def main(arguments: Sequence[str] | None = None) -> int:
             return _clean(Path(args.input), Path(args.output), Path(args.quarantine))
         if args.command == "check":
             return _check(Path(args.input))
+        if args.command == "batch-clean":
+            return _batch_clean(
+                raw_dir=Path(args.raw_dir),
+                clean_dir=Path(args.clean_dir),
+                quarantine_dir=Path(args.quarantine_dir),
+                quality_dir=Path(args.quality_dir),
+            )
         parser.error(f"未知命令: {args.command}")
-    except (OSError, ValueError, RuntimeError) as error:
+    except (AShareQuantError, OSError, ValueError, RuntimeError) as error:
         LOGGER.exception("命令执行失败: %s", error)
         return 1
     return 2
@@ -53,6 +61,11 @@ def _build_parser() -> argparse.ArgumentParser:
     clean.add_argument("--quarantine", required=True, help="隔离行 Parquet 文件")
     check = subparsers.add_parser("check", help="检查一个清洗后 Parquet 文件")
     check.add_argument("--input", required=True, help="清洗后 Parquet 文件")
+    batch_clean = subparsers.add_parser("batch-clean", help="批量清洗并检查全部原始 Parquet 分区")
+    batch_clean.add_argument("--raw-dir", default="data/raw", help="原始分区根目录")
+    batch_clean.add_argument("--clean-dir", default="data/clean", help="清洗后分区根目录")
+    batch_clean.add_argument("--quarantine-dir", default="data/quarantine", help="隔离分区根目录")
+    batch_clean.add_argument("--quality-dir", default="data/metadata/quality", help="质量报告根目录")
     return parser
 
 
@@ -90,6 +103,48 @@ def _check(input_path: Path) -> int:
     return 0 if report.is_valid else 1
 
 
+def _batch_clean(raw_dir: Path, clean_dir: Path, quarantine_dir: Path, quality_dir: Path) -> int:
+    raw_paths = sorted(raw_dir.rglob("data.parquet"))
+    processed_partitions = 0
+    skipped_partitions = 0
+    processing_failures: list[str] = []
+    quality_failures: list[str] = []
+    total_partitions = len(raw_paths)
+    for position, raw_path in enumerate(raw_paths, start=1):
+        relative_path = raw_path.relative_to(raw_dir)
+        clean_path = clean_dir / relative_path
+        quarantine_path = quarantine_dir / relative_path
+        quality_path = (quality_dir / relative_path).with_suffix(".json")
+        if clean_path.exists() and quarantine_path.exists() and quality_path.exists():
+            skipped_partitions += 1
+            continue
+        if position == 1 or position % 100 == 0 or position == total_partitions:
+            LOGGER.info("批量处理进度 %s/%s: %s", position, total_partitions, relative_path)
+        try:
+            result = MarketDataCleaner().clean(pd.read_parquet(raw_path))
+            _atomic_write(result.clean_frame, clean_path)
+            _atomic_write(result.quarantine_frame, quarantine_path)
+            quality_report = DataIntegrityChecker().check(result.clean_frame)
+            _atomic_write_json(_serializable_dict(quality_report), quality_path)
+            if not quality_report.is_valid:
+                quality_failures.append(str(relative_path))
+            processed_partitions += 1
+        except (AShareQuantError, OSError, ValueError, RuntimeError) as error:
+            LOGGER.exception("批处理分区失败 %s: %s", relative_path, error)
+            processing_failures.append(str(relative_path))
+    summary = {
+        "total_partitions": total_partitions,
+        "processed_partitions": processed_partitions,
+        "skipped_partitions": skipped_partitions,
+        "processing_failure_count": len(processing_failures),
+        "quality_failure_count": len(quality_failures),
+        "processing_failures": processing_failures,
+        "quality_failures": quality_failures,
+    }
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 0 if not processing_failures and not quality_failures else 1
+
+
 def _atomic_write(frame: pd.DataFrame, destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name(f".{destination.stem}.{uuid4().hex}.tmp.parquet")
@@ -98,6 +153,16 @@ def _atomic_write(frame: pd.DataFrame, destination: Path) -> None:
         os.replace(temporary, destination)
     except OSError as error:
         raise RuntimeError(f"无法写入 Parquet 文件: {destination}") from error
+
+
+def _atomic_write_json(payload: dict[str, object], destination: Path) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(f".{destination.stem}.{uuid4().hex}.tmp.json")
+    try:
+        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        os.replace(temporary, destination)
+    except OSError as error:
+        raise RuntimeError(f"无法写入质量报告: {destination}") from error
 
 
 def _serializable_dict(value: DownloadReport | QualityReport) -> dict[str, object]:

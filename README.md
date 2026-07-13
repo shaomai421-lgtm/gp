@@ -58,6 +58,14 @@ python -m pip install -e .
 
 命令输出 JSON 质量报告。以下问题会返回失败状态：缺列/空值、重复的 `symbol + trade_date`、未来日期、未排序交易日和无效 OHLC。内部交易日缺口以警告报告，因为它可能由停牌造成。
 
+### 批量清洗与检查全部分区
+
+```powershell
+.\.venv\Scripts\python.exe -m a_share_quant.cli batch-clean
+```
+
+该命令在同一个 Python 进程内完成清洗和质量检查，保留 `symbol/year` 分区结构，并把质量报告写到 `data/metadata/quality`。已同时拥有清洗文件、隔离文件和质量报告的分区会自动跳过，因此可安全中断后再次运行。
+
 ## 测试与检查
 
 ```powershell

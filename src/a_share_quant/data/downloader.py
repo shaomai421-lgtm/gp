@@ -196,6 +196,7 @@ class MarketDataDownloader:
         parsed_dates = pd.to_datetime(working["日期"], errors="coerce")
         if parsed_dates.isna().any():
             raise ProviderDataError(f"股票 {symbol} 日线数据包含无法解析的日期")
+        working["股票代码"] = symbol
         working["symbol"] = symbol
         working["year"] = parsed_dates.dt.year
         for year, partition in working.groupby("year", sort=True):

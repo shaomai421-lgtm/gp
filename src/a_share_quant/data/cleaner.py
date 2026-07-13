@@ -47,10 +47,15 @@ class MarketDataCleaner:
 
     def clean(self, raw_frame: pd.DataFrame) -> CleanResult:
         """Return canonical daily bars without modifying the provided frame."""
-        missing_columns = [column for column in RAW_COLUMN_MAPPING if column not in raw_frame.columns]
+        source_frame = raw_frame
+        if "股票代码" not in source_frame.columns and "symbol" in source_frame.columns:
+            source_frame = raw_frame.copy()
+            source_frame["股票代码"] = source_frame["symbol"]
+            LOGGER.info("使用兼容字段 symbol 补充原始股票代码")
+        missing_columns = [column for column in RAW_COLUMN_MAPPING if column not in source_frame.columns]
         if missing_columns:
             raise ProviderDataError(f"原始行情缺少字段: {', '.join(missing_columns)}")
-        renamed = raw_frame.loc[:, list(RAW_COLUMN_MAPPING)].rename(columns=RAW_COLUMN_MAPPING).copy()
+        renamed = source_frame.loc[:, list(RAW_COLUMN_MAPPING)].rename(columns=RAW_COLUMN_MAPPING).copy()
         before_deduplication = len(renamed)
         deduplicated = renamed.drop_duplicates().copy()
         dropped_duplicates = before_deduplication - len(deduplicated)

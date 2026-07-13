@@ -57,3 +57,22 @@ def test_clean_quarantines_unparseable_and_invalid_ohlc_rows() -> None:
     assert result.clean_frame.empty
     assert len(result.quarantine_frame) == 3
     assert set(result.quarantine_frame["quarantine_reason"]) == {"invalid_required_value", "invalid_ohlc"}
+
+
+def test_clean_uses_legacy_symbol_column_when_raw_stock_code_is_absent() -> None:
+    raw = pd.DataFrame(
+        {
+            "日期": ["2024-01-02"],
+            "symbol": ["000001"],
+            "开盘": [10.0],
+            "最高": [10.6],
+            "最低": [9.9],
+            "收盘": [10.5],
+            "成交量": [1000.0],
+            "成交额": [10500.0],
+        }
+    )
+
+    result = MarketDataCleaner().clean(raw)
+
+    assert result.clean_frame["symbol"].tolist() == ["000001"]
