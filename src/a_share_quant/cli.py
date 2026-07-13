@@ -15,6 +15,7 @@ from uuid import uuid4
 
 import pandas as pd
 
+from a_share_quant.backtesting import BacktestRunResult, BacktestSettings, WeeklyBacktester, persist_backtest_run
 from a_share_quant.config import load_config
 from a_share_quant.data.cleaner import MarketDataCleaner
 from a_share_quant.data.downloader import AkShareProvider, DownloadReport, MarketDataDownloader
@@ -49,6 +50,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
             return _features(Path(args.config), args.snapshot)
         if args.command == "train":
             return _train(Path(args.config))
+        if args.command == "backtest":
+            return _backtest(Path(args.config))
         parser.error(f"未知命令: {args.command}")
     except (AShareQuantError, OSError, ValueError, RuntimeError) as error:
         LOGGER.exception("命令执行失败: %s", error)
@@ -77,6 +80,8 @@ def _build_parser() -> argparse.ArgumentParser:
     features.add_argument("--snapshot", type=Path, default=None, help="Constituent snapshot Parquet path")
     train = subparsers.add_parser("train", help="Train LightGBM and generate stock scores")
     train.add_argument("--config", default="config.yaml", help="YAML configuration path")
+    backtest = subparsers.add_parser("backtest", help="Run the weekly test-period portfolio backtest")
+    backtest.add_argument("--config", default="config.yaml", help="YAML configuration path")
     return parser
 
 
@@ -155,6 +160,40 @@ def _train(config_path: Path) -> int:
     return 0
 
 
+def _backtest(config_path: Path) -> int:
+    config = load_config(config_path)
+    score_paths = sorted((config.scores_dir / "test").rglob("data.parquet"))
+    clean_paths = sorted(config.clean_dir.rglob("data.parquet"))
+    if not score_paths or not clean_paths:
+        raise ProviderDataError("Missing test scores or clean price partitions for backtest")
+    scores = pd.concat([pd.read_parquet(path) for path in score_paths], ignore_index=True)
+    bars = pd.concat([pd.read_parquet(path) for path in clean_paths], ignore_index=True)
+    scores["trade_date"] = pd.to_datetime(scores["trade_date"], errors="coerce")
+    bars["trade_date"] = pd.to_datetime(bars["trade_date"], errors="coerce")
+    if scores["trade_date"].isna().any() or bars["trade_date"].isna().any():
+        raise ProviderDataError("Backtest inputs contain an invalid trade date")
+    first_signal_date = scores["trade_date"].min()
+    last_signal_date = scores["trade_date"].max()
+    execution_dates = bars.loc[bars["trade_date"] > last_signal_date, "trade_date"]
+    if execution_dates.empty:
+        raise ProviderDataError("No next market session exists after the final score date")
+    backtest_end_date = execution_dates.min()
+    bars = bars.loc[(bars["trade_date"] >= first_signal_date) & (bars["trade_date"] <= backtest_end_date)].copy()
+    settings = BacktestSettings(
+        initial_cash=config.backtest_initial_cash,
+        target_count=config.backtest_target_count,
+        commission_rate=config.commission_rate,
+        minimum_commission=config.minimum_commission,
+        sell_stamp_duty_rate=config.sell_stamp_duty_rate,
+        slippage_rate=config.slippage_rate,
+        lot_size=config.backtest_lot_size,
+    )
+    result = WeeklyBacktester(settings).run(scores, bars)
+    run = persist_backtest_run(result, settings, config.backtest_dir, config.metadata_dir)
+    print(json.dumps(_serializable_dict(run), ensure_ascii=False, indent=2))
+    return 0
+
+
 def _batch_clean(raw_dir: Path, clean_dir: Path, quarantine_dir: Path, quality_dir: Path) -> int:
     raw_paths = sorted(raw_dir.rglob("data.parquet"))
     processed_partitions = 0
@@ -218,7 +257,7 @@ def _atomic_write_json(payload: dict[str, object], destination: Path) -> None:
 
 
 def _serializable_dict(
-    value: DownloadReport | QualityReport | FeatureLabelResult | ModelRunResult,
+    value: DownloadReport | QualityReport | FeatureLabelResult | ModelRunResult | BacktestRunResult,
 ) -> dict[str, object]:
     payload = asdict(value)
     return cast(dict[str, object], json.loads(json.dumps(payload, default=str)))

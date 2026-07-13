@@ -14,4 +14,7 @@ def test_load_config_reads_universe_dates_and_resolves_storage_paths() -> None:
     assert config.features_dir == Path("data/features")
     assert config.model_dir == Path("data/models")
     assert config.scores_dir == Path("data/scores")
+    assert config.backtest_dir == Path("data/backtests")
+    assert config.backtest_initial_cash == 1_000_000.0
+    assert config.backtest_target_count == 10
     assert config.max_retries == 3

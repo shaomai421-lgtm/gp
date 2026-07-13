@@ -115,3 +115,11 @@ def test_train_command_delegates_config_path(monkeypatch: pytest.MonkeyPatch) ->
 
     assert main(["train", "--config", "custom.yaml"]) == 0
     assert received == [Path("custom.yaml")]
+
+
+def test_backtest_command_delegates_config_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    received: list[Path] = []
+    monkeypatch.setattr(cli, "_backtest", lambda config_path: received.append(config_path) or 0, raising=False)
+
+    assert main(["backtest", "--config", "custom.yaml"]) == 0
+    assert received == [Path("custom.yaml")]

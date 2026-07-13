@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 
 
@@ -127,3 +129,22 @@ def test_board_limit_rates_distinguish_growth_and_star_market_symbols() -> None:
     assert daily_limit_rate("000001") == 0.10
     assert daily_limit_rate("300001") == 0.20
     assert daily_limit_rate("688001") == 0.20
+
+
+def test_persist_backtest_run_writes_all_auditable_artifacts(tmp_path: Path) -> None:
+    from a_share_quant.backtesting import BacktestSettings, WeeklyBacktester, persist_backtest_run
+
+    scores = _scores([("2025-01-10", "000001", 0.90, 1)])
+    bars = _bars(
+        ["2025-01-06", "2025-01-07", "2025-01-08", "2025-01-09", "2025-01-10", "2025-01-13"], ["000001"]
+    )
+    settings = BacktestSettings(initial_cash=10_000.0, target_count=1, minimum_commission=0.0)
+    result = WeeklyBacktester(settings).run(scores, bars)
+
+    run = persist_backtest_run(result, settings, tmp_path / "backtests", tmp_path / "metadata")
+
+    assert run.nav_path.exists()
+    assert run.trades_path.exists()
+    assert run.holdings_path.exists()
+    assert run.skipped_orders_path.exists()
+    assert run.report_path.exists()

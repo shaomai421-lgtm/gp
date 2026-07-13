@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import logging
-from dataclasses import dataclass
+import os
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
 from typing import Final, cast
+from uuid import uuid4
 
 import pandas as pd
 
-from a_share_quant.exceptions import BacktestError
+from a_share_quant.exceptions import BacktestError, StorageError
 
 LOGGER = logging.getLogger(__name__)
 
@@ -62,6 +67,18 @@ class BacktestResult:
     holdings_frame: pd.DataFrame
     skipped_orders_frame: pd.DataFrame
     metrics: dict[str, float]
+
+
+@dataclass(frozen=True)
+class BacktestRunResult:
+    """Locations of the persisted audit trail for one backtest execution."""
+
+    nav_path: Path
+    trades_path: Path
+    holdings_path: Path
+    skipped_orders_path: Path
+    report_path: Path
+    generated_at: datetime
 
 
 def daily_limit_rate(symbol: str) -> float:
@@ -400,3 +417,53 @@ class WeeklyBacktester:
             "total_commission": total_commission,
             "total_stamp_duty": total_stamp_duty,
         }
+
+
+def persist_backtest_run(
+    result: BacktestResult, settings: BacktestSettings, backtest_dir: Path, metadata_dir: Path
+) -> BacktestRunResult:
+    """Atomically write all portfolio records and a compact metrics report."""
+    generated_at = datetime.now()
+    run_dir = backtest_dir / f"run_{generated_at:%Y%m%d_%H%M%S}"
+    nav_path = run_dir / "nav.parquet"
+    trades_path = run_dir / "trades.parquet"
+    holdings_path = run_dir / "holdings.parquet"
+    skipped_orders_path = run_dir / "skipped_orders.parquet"
+    _atomic_write_parquet(result.nav_frame, nav_path)
+    _atomic_write_parquet(result.trades_frame, trades_path)
+    _atomic_write_parquet(result.holdings_frame, holdings_path)
+    _atomic_write_parquet(result.skipped_orders_frame, skipped_orders_path)
+    report_path = metadata_dir / "backtests" / f"backtest_report_{generated_at:%Y%m%d_%H%M%S}.json"
+    report = {
+        "metrics": result.metrics,
+        "settings": asdict(settings),
+        "nav_start_date": result.nav_frame["trade_date"].min().isoformat(),
+        "nav_end_date": result.nav_frame["trade_date"].max().isoformat(),
+        "nav_path": str(nav_path),
+        "trades_path": str(trades_path),
+        "holdings_path": str(holdings_path),
+        "skipped_orders_path": str(skipped_orders_path),
+        "generated_at": generated_at.isoformat(),
+    }
+    _atomic_write_json(report, report_path)
+    return BacktestRunResult(nav_path, trades_path, holdings_path, skipped_orders_path, report_path, generated_at)
+
+
+def _atomic_write_parquet(frame: pd.DataFrame, destination: Path) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(f".{destination.stem}.{uuid4().hex}.tmp.parquet")
+    try:
+        frame.to_parquet(temporary, index=False)
+        os.replace(temporary, destination)
+    except (OSError, ValueError) as error:
+        raise StorageError(f"Unable to write backtest Parquet: {destination}") from error
+
+
+def _atomic_write_json(payload: dict[str, object], destination: Path) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(f".{destination.stem}.{uuid4().hex}.tmp.json")
+    try:
+        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        os.replace(temporary, destination)
+    except OSError as error:
+        raise StorageError(f"Unable to write backtest report: {destination}") from error

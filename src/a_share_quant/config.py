@@ -25,10 +25,18 @@ class AppConfig:
     features_dir: Path
     model_dir: Path
     scores_dir: Path
+    backtest_dir: Path
     metadata_dir: Path
     quarantine_dir: Path
     max_retries: int
     retry_delay_seconds: float
+    backtest_initial_cash: float
+    backtest_target_count: int
+    backtest_lot_size: int
+    commission_rate: float
+    minimum_commission: float
+    sell_stamp_duty_rate: float
+    slippage_rate: float
 
 
 def load_config(path: Path) -> AppConfig:
@@ -44,6 +52,7 @@ def load_config(path: Path) -> AppConfig:
         market_data = _mapping(payload, "market_data")
         storage = _mapping(payload, "storage")
         source = _mapping(payload, "source")
+        backtest = _mapping(payload, "backtest_defaults")
         index_codes = tuple(str(item["code"]) for item in universe["indices"])
         if not index_codes:
             raise ValueError("至少配置一个指数")
@@ -57,10 +66,18 @@ def load_config(path: Path) -> AppConfig:
             features_dir=Path(str(storage["features_dir"])),
             model_dir=Path(str(storage["model_dir"])),
             scores_dir=Path(str(storage["scores_dir"])),
+            backtest_dir=Path(str(storage["backtest_dir"])),
             metadata_dir=Path(str(storage["metadata_dir"])),
             quarantine_dir=Path(str(storage["quarantine_dir"])),
             max_retries=int(source["max_retries"]),
             retry_delay_seconds=float(source["retry_delay_seconds"]),
+            backtest_initial_cash=float(backtest["initial_cash"]),
+            backtest_target_count=int(backtest["target_count"]),
+            backtest_lot_size=int(backtest["lot_size"]),
+            commission_rate=float(backtest["commission_rate"]),
+            minimum_commission=float(backtest["minimum_commission"]),
+            sell_stamp_duty_rate=float(backtest["sell_stamp_duty_rate"]),
+            slippage_rate=float(backtest["slippage_rate"]),
         )
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError(f"配置文件 {path} 内容无效: {error}") from error

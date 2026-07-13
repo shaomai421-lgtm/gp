@@ -24,6 +24,7 @@ storage:
   features_dir: data/features
   model_dir: data/models
   scores_dir: data/scores
+  backtest_dir: data/backtests
   metadata_dir: data/metadata
   quarantine_dir: data/quarantine
   logs_dir: logs
@@ -39,6 +40,9 @@ quality:
     - amount
   allow_zero_volume: true
 backtest_defaults:
+  initial_cash: 1000000.0
+  target_count: 10
+  lot_size: 100
   commission_rate: 0.0003
   minimum_commission: 5.0
   sell_stamp_duty_rate: 0.0005
