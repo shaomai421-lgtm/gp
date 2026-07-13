@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import sys
 from datetime import date
 from pathlib import Path
@@ -137,3 +138,24 @@ def test_download_universe_normalizes_english_source_columns_before_writing(tmp_
     stored = pd.read_parquet(tmp_path / "raw" / "symbol=000001" / "year=2024" / "data.parquet")
     assert report.downloaded_symbols == ("000001", "000002")
     assert {"日期", "开盘", "最高", "最低", "收盘", "成交量", "成交额"}.issubset(stored.columns)
+
+
+def test_download_universe_logs_progress_for_each_symbol(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    downloader = MarketDataDownloader(
+        provider=FakeProvider(),
+        raw_dir=tmp_path / "raw",
+        metadata_dir=tmp_path / "metadata",
+        max_retries=1,
+        retry_delay_seconds=0.0,
+    )
+    caplog.set_level(logging.INFO)
+
+    downloader.download_universe(
+        index_codes=["000300", "000905"],
+        start_date=date(2024, 1, 1),
+        end_date=None,
+        snapshot_date=date(2024, 1, 5),
+    )
+
+    assert "下载进度 1/3：000001" in caplog.messages
+    assert "下载进度 3/3：600000" in caplog.messages

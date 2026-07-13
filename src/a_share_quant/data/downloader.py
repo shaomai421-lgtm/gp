@@ -126,7 +126,9 @@ class MarketDataDownloader:
         snapshot_path = self._write_snapshot(constituents, effective_snapshot_date)
         downloaded: list[str] = []
         failed: list[str] = []
-        for symbol in constituents["symbol"].tolist():
+        symbols = constituents["symbol"].tolist()
+        for position, symbol in enumerate(symbols, start=1):
+            LOGGER.info("下载进度 %s/%s：%s", position, len(symbols), symbol)
             try:
                 history = self._with_retry(symbol, start_date, end_date)
                 self._write_history(symbol, history)
