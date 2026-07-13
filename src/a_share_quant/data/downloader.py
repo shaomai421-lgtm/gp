@@ -19,6 +19,15 @@ from a_share_quant.exceptions import ProviderDataError, StorageError
 LOGGER = logging.getLogger(__name__)
 CONSTITUENT_SYMBOL_COLUMN = "成分券代码"
 CONSTITUENT_NAME_COLUMN = "成分券名称"
+SINA_RAW_COLUMN_MAPPING = {
+    "date": "日期",
+    "open": "开盘",
+    "high": "最高",
+    "low": "最低",
+    "close": "收盘",
+    "volume": "成交量",
+    "amount": "成交额",
+}
 
 
 class MarketDataProvider(Protocol):
@@ -51,9 +60,8 @@ class AkShareProvider:
             import akshare as ak
 
             return pd.DataFrame(
-                ak.stock_zh_a_hist(
-                    symbol=symbol,
-                    period="daily",
+                ak.stock_zh_a_daily(
+                    symbol=self._sina_symbol(symbol),
                     start_date=start_date.strftime("%Y%m%d"),
                     end_date=(end_date or date.today()).strftime("%Y%m%d"),
                     adjust="",
@@ -61,6 +69,11 @@ class AkShareProvider:
             )
         except Exception as error:  # pragma: no cover - upstream integration
             raise ProviderDataError(f"获取股票 {symbol} 日线失败: {error}") from error
+
+    @staticmethod
+    def _sina_symbol(symbol: str) -> str:
+        """Convert a six-digit A-share code to the Sina market-prefixed form."""
+        return f"{'sh' if symbol.startswith(('5', '6', '9')) else 'sz'}{symbol}"
 
 
 @dataclass(frozen=True)
@@ -175,9 +188,9 @@ class MarketDataDownloader:
         return destination
 
     def _write_history(self, symbol: str, history: pd.DataFrame) -> None:
-        if "日期" not in history.columns:
+        working = history.rename(columns=SINA_RAW_COLUMN_MAPPING).copy()
+        if "日期" not in working.columns:
             raise ProviderDataError(f"股票 {symbol} 日线数据缺少日期列")
-        working = history.copy()
         parsed_dates = pd.to_datetime(working["日期"], errors="coerce")
         if parsed_dates.isna().any():
             raise ProviderDataError(f"股票 {symbol} 日线数据包含无法解析的日期")

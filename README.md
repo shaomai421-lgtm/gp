@@ -13,9 +13,10 @@ D:\pythonppp\python.exe -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
+python -m pip install -e .
 ```
 
-如果 PowerShell 阻止激活脚本，可以不激活，直接使用后文的 `.venv\Scripts\python.exe`。
+如果 PowerShell 阻止激活脚本，可以不激活，直接使用后文的 `.venv\Scripts\python.exe`。`pip install -e .` 会把本项目以可编辑方式安装，之后无需设置 `PYTHONPATH`。
 
 ## 配置
 
@@ -69,6 +70,6 @@ python -m pip install -r requirements.txt
 
 ## 数据与限制
 
-- AkShare 是外部数据源，可能限流、网络异常或调整字段；下载器会记录失败并保留成功分区。
+- 日线优先使用 AkShare 的新浪接口 `stock_zh_a_daily`；下载器会把其英文列名规范为统一原始字段。外部数据源仍可能限流、网络异常或调整字段；下载器会记录失败并保留成功分区。
 - 成分股只保存当前快照；历史时点的指数成分需要后续接入额外数据源，以避免历史成分偏差。
 - 不复权日线适合作为未来交易约束检查的基础；复权价格、特征、标签、模型和回测均属于下一阶段。

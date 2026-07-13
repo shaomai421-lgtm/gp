@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import sys
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
-from a_share_quant.data.downloader import MarketDataDownloader
+from a_share_quant.data.downloader import AkShareProvider, MarketDataDownloader
 from a_share_quant.exceptions import ProviderDataError
 
 
@@ -83,3 +85,55 @@ def test_download_universe_rejects_constituent_response_without_symbol_column(tm
             end_date=None,
             snapshot_date=date(2024, 1, 5),
         )
+
+
+def test_akshare_provider_uses_sina_daily_interface_with_exchange_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, str]] = []
+
+    def fake_daily(**kwargs: str) -> pd.DataFrame:
+        calls.append(kwargs)
+        return pd.DataFrame({"date": ["2024-01-02"], "open": [10.0]})
+
+    monkeypatch.setitem(sys.modules, "akshare", SimpleNamespace(stock_zh_a_daily=fake_daily))
+
+    result = AkShareProvider().get_daily_history("000001", date(2024, 1, 1), date(2024, 1, 10))
+
+    assert result["date"].tolist() == ["2024-01-02"]
+    assert calls == [
+        {"symbol": "sz000001", "start_date": "20240101", "end_date": "20240110", "adjust": ""}
+    ]
+
+
+def test_download_universe_normalizes_english_source_columns_before_writing(tmp_path: Path) -> None:
+    class EnglishHistoryProvider(FakeProvider):
+        def get_daily_history(self, symbol: str, start_date: date, end_date: date | None) -> pd.DataFrame:
+            return pd.DataFrame(
+                {
+                    "date": ["2024-01-02"],
+                    "open": [10.0],
+                    "high": [10.6],
+                    "low": [9.9],
+                    "close": [10.5],
+                    "volume": [1000.0],
+                    "amount": [10500.0],
+                }
+            )
+
+    downloader = MarketDataDownloader(
+        provider=EnglishHistoryProvider(),
+        raw_dir=tmp_path / "raw",
+        metadata_dir=tmp_path / "metadata",
+        max_retries=1,
+        retry_delay_seconds=0.0,
+    )
+
+    report = downloader.download_universe(
+        index_codes=["000300"],
+        start_date=date(2024, 1, 1),
+        end_date=None,
+        snapshot_date=date(2024, 1, 5),
+    )
+
+    stored = pd.read_parquet(tmp_path / "raw" / "symbol=000001" / "year=2024" / "data.parquet")
+    assert report.downloaded_symbols == ("000001", "000002")
+    assert {"日期", "开盘", "最高", "最低", "收盘", "成交量", "成交额"}.issubset(stored.columns)

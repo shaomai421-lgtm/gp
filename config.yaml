@@ -2,7 +2,7 @@ project:
   name: a-share-quant
   timezone: Asia/Shanghai
 source:
-  provider: akshare
+  provider: akshare_sina
   timeout_seconds: 20
   max_retries: 3
   retry_delay_seconds: 1.0
