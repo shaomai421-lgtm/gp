@@ -21,6 +21,7 @@ market_data:
 storage:
   raw_dir: data/raw
   clean_dir: data/clean
+  features_dir: data/features
   metadata_dir: data/metadata
   quarantine_dir: data/quarantine
   logs_dir: logs
