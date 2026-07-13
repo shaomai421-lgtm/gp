@@ -19,3 +19,7 @@
 | 全量单元测试 | `.venv\\Scripts\\python.exe -m pytest` | 13 passed |
 | 静态检查 | `.venv\\Scripts\\ruff.exe check .` | All checks passed |
 | 类型检查 | `.venv\\Scripts\\python.exe -m mypy` | Success: no issues found in 8 source files |
+| 周频回测核心 | `.venv\\Scripts\\python.exe -m pytest tests/test_backtesting.py -q` | 4 passed |
+| 回测配置、CLI 与落盘 | `.venv\\Scripts\\python.exe -m pytest tests/test_backtesting.py tests/test_config.py tests/test_cli.py -q` | 11 passed |
+| 真实数据回测 | `.venv\\Scripts\\python.exe -m a_share_quant.cli backtest --config config.yaml` | 349 个交易日；2025-01-02 至 2026-06-15；1,341 笔成交；9 笔涨停跳过订单；期末净值 1,797,139.10 元；总收益 79.7139%；年化收益 52.6947%；最大回撤 -26.7213% |
+| 最终全量验证 | `.venv\\Scripts\\python.exe -m pytest -q`；`.venv\\Scripts\\ruff.exe check .`；`.venv\\Scripts\\python.exe -m mypy` | 31 passed；All checks passed；Success: no issues found in 11 source files |

@@ -11,6 +11,7 @@ data/clean/**
 data/features/**
 data/models/**
 data/scores/**
+data/backtests/**
 data/metadata/**
 data/quarantine/**
 logs/**

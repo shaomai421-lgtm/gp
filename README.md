@@ -2,7 +2,7 @@
 
 这是第一版的数据底座。它下载沪深300（000300）和中证500（000905）的最新成分股快照、获取自 2015-01-01 起的 A 股日线、保存 Parquet，并提供清洗与完整性检查。
 
-当前不实现 LightGBM 模型训练、未来 20 日收益标签、周度调仓回测或实盘交易。`requirements.txt` 保留 LightGBM 依赖，为下一阶段准备。
+当前已实现未来 20 日收益标签、LightGBM 训练与评分，以及周度调仓的样本外回测；实盘交易仍不在本版本范围内。
 
 ## 环境准备（Windows）
 
@@ -102,4 +102,16 @@ python -m pip install -e .
 
 - 日线优先使用 AkShare 的新浪接口 `stock_zh_a_daily`；下载器会把其英文列名规范为统一原始字段。外部数据源仍可能限流、网络异常或调整字段；下载器会记录失败并保留成功分区。
 - 成分股只保存当前快照；历史时点的指数成分需要后续接入额外数据源，以避免历史成分偏差。
-- 不复权日线适合作为未来交易约束检查的基础；复权价格、特征、标签、模型和回测均属于下一阶段。
+- 不复权日线适合作为交易约束检查的基础；复权价格、公司行动处理、历史成分股数据和实盘交易仍属于后续阶段。
+
+### Run the weekly top-ten backtest
+
+```powershell
+.\.venv\Scripts\python.exe -m a_share_quant.cli backtest --config config.yaml
+```
+
+The command reads only `data/scores/test` (the independent 2025–2026 test-period scores) and matching clean daily bars. It selects the highest ten scores on the final score date of each week and submits orders at the next available market-session open. The default initial capital is 1,000,000 CNY; target weights are equal, and orders are rounded down to 100-share lots.
+
+Generated files are not committed: `data/backtests/run_<timestamp>/` contains daily NAV, executed trades, daily holdings, and skipped orders; `data/metadata/backtests/` contains return, annualized return, maximum drawdown, commission, stamp-duty, fill-count, and skipped-order metrics.
+
+The simulator applies 0.03% commission per side (5 CNY minimum), 0.05% sell stamp duty, and 0.1% adverse slippage. It skips a buy when the next-session opening price is at the upper daily limit, skips a sell at the lower daily limit, and skips either side for a missing bar (suspension). The first version uses 10% limits for ordinary A shares and 20% for `300` and `688` board symbols; it has no ST-status data, intraday data, historical constituent snapshots, or corporate-action-adjusted prices.
