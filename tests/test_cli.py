@@ -6,6 +6,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+import a_share_quant.cli as cli
 from a_share_quant.cli import main
 
 
@@ -92,3 +93,17 @@ def test_batch_clean_processes_partition_then_skips_it_on_resume(
     assert (quality_root / "symbol=000001" / "year=2024" / "data.json").exists()
     assert second_exit_code == 0
     assert second_summary["skipped_partitions"] == 1
+
+
+def test_features_command_delegates_config_and_snapshot_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    received: dict[str, Path | None] = {}
+
+    def fake_features(config_path: Path, snapshot_path: Path | None) -> int:
+        received["config"] = config_path
+        received["snapshot"] = snapshot_path
+        return 0
+
+    monkeypatch.setattr(cli, "_features", fake_features, raising=False)
+
+    assert main(["features", "--config", "custom.yaml", "--snapshot", "snapshot.parquet"]) == 0
+    assert received == {"config": Path("custom.yaml"), "snapshot": Path("snapshot.parquet")}

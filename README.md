@@ -66,6 +66,19 @@ python -m pip install -e .
 
 该命令在同一个 Python 进程内完成清洗和质量检查，保留 `symbol/year` 分区结构，并把质量报告写到 `data/metadata/quality`。已同时拥有清洗文件、隔离文件和质量报告的分区会自动跳过，因此可安全中断后再次运行。
 
+### 构建特征与未来 20 日标签
+
+```powershell
+.\.venv\Scripts\python.exe -m a_share_quant.cli features --config config.yaml
+```
+
+命令使用最新的沪深300和中证500成分股快照，读取 `data/clean` 日线并写入
+`data/features/year=<年份>/data.parquet`。输出包括动量、均线偏离、波动率、成交量和成交额变化；
+`target_top_20pct=1` 表示该股票的未来 20 个交易日超额收益位于当日股票池前 20%。运行报告和清单保存于
+`data/metadata/features`。
+
+第一版将当前成分股快照用于全部历史日期，存在历史成分股偏差；标签基于不复权价格，除权除息等公司行为可能影响收益率。
+
 ## 测试与检查
 
 ```powershell

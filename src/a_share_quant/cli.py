@@ -18,8 +18,9 @@ import pandas as pd
 from a_share_quant.config import load_config
 from a_share_quant.data.cleaner import MarketDataCleaner
 from a_share_quant.data.downloader import AkShareProvider, DownloadReport, MarketDataDownloader
+from a_share_quant.data.features import FeatureLabelBuilder, FeatureLabelResult
 from a_share_quant.data.integrity import DataIntegrityChecker, QualityReport
-from a_share_quant.exceptions import AShareQuantError
+from a_share_quant.exceptions import AShareQuantError, ProviderDataError
 
 LOGGER = logging.getLogger(__name__)
 
@@ -43,6 +44,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 quarantine_dir=Path(args.quarantine_dir),
                 quality_dir=Path(args.quality_dir),
             )
+        if args.command == "features":
+            return _features(Path(args.config), args.snapshot)
         parser.error(f"未知命令: {args.command}")
     except (AShareQuantError, OSError, ValueError, RuntimeError) as error:
         LOGGER.exception("命令执行失败: %s", error)
@@ -66,6 +69,9 @@ def _build_parser() -> argparse.ArgumentParser:
     batch_clean.add_argument("--clean-dir", default="data/clean", help="清洗后分区根目录")
     batch_clean.add_argument("--quarantine-dir", default="data/quarantine", help="隔离分区根目录")
     batch_clean.add_argument("--quality-dir", default="data/metadata/quality", help="质量报告根目录")
+    features = subparsers.add_parser("features", help="Build technical features and 20-day labels")
+    features.add_argument("--config", default="config.yaml", help="YAML configuration path")
+    features.add_argument("--snapshot", type=Path, default=None, help="Constituent snapshot Parquet path")
     return parser
 
 
@@ -101,6 +107,27 @@ def _check(input_path: Path) -> int:
     report = DataIntegrityChecker().check(pd.read_parquet(input_path))
     print(json.dumps(_serializable_dict(report), ensure_ascii=False, indent=2))
     return 0 if report.is_valid else 1
+
+
+def _features(config_path: Path, snapshot_path: Path | None) -> int:
+    config = load_config(config_path)
+    selected_snapshot = snapshot_path or _latest_snapshot_path(config.metadata_dir)
+    snapshot = pd.read_parquet(selected_snapshot)
+    if "symbol" not in snapshot.columns:
+        raise ProviderDataError(f"Constituent snapshot has no symbol column: {selected_snapshot}")
+    symbols = set(snapshot["symbol"].astype("string").str.strip().str.zfill(6))
+    report = FeatureLabelBuilder(metadata_dir=config.metadata_dir).build(
+        config.clean_dir, symbols, config.features_dir
+    )
+    print(json.dumps(_serializable_dict(report), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _latest_snapshot_path(metadata_dir: Path) -> Path:
+    snapshots = sorted((metadata_dir / "constituents").glob("snapshot_date=*/data.parquet"))
+    if not snapshots:
+        raise ProviderDataError(f"No constituent snapshot found: {metadata_dir / 'constituents'}")
+    return snapshots[-1]
 
 
 def _batch_clean(raw_dir: Path, clean_dir: Path, quarantine_dir: Path, quality_dir: Path) -> int:
@@ -165,7 +192,7 @@ def _atomic_write_json(payload: dict[str, object], destination: Path) -> None:
         raise RuntimeError(f"无法写入质量报告: {destination}") from error
 
 
-def _serializable_dict(value: DownloadReport | QualityReport) -> dict[str, object]:
+def _serializable_dict(value: DownloadReport | QualityReport | FeatureLabelResult) -> dict[str, object]:
     payload = asdict(value)
     return cast(dict[str, object], json.loads(json.dumps(payload, default=str)))
 

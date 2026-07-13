@@ -9,6 +9,8 @@
 | 完整性检查 | `.venv\\Scripts\\python.exe -m pytest tests/data/test_integrity.py -q` | 2 passed |
 | 配置读取 | `.venv\\Scripts\\python.exe -m pytest tests/test_config.py -q` | 1 passed |
 | 命令行入口 | `.venv\\Scripts\\python.exe -m pytest tests/test_cli.py -q` | 2 passed |
+| 特征与标签 | `.venv\\Scripts\\python.exe -m pytest tests/data/test_features.py -q` | 5 passed |
+| 特征命令行 | `.venv\\Scripts\\python.exe -m pytest tests/test_cli.py tests/test_config.py tests/data/test_features.py -q` | 9 passed |
 | 批量清洗与检查 | `.venv\\Scripts\\python.exe -m a_share_quant.cli batch-clean` | 8,285 个分区齐全；补齐 1,291 个，跳过 6,994 个；处理/质量失败均为 0 |
 | 全量单元测试 | `.venv\\Scripts\\python.exe -m pytest` | 13 passed |
 | 静态检查 | `.venv\\Scripts\\ruff.exe check .` | All checks passed |
