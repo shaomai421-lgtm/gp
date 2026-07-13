@@ -9,6 +9,8 @@ __pycache__/
 data/raw/**
 data/clean/**
 data/features/**
+data/models/**
+data/scores/**
 data/metadata/**
 data/quarantine/**
 logs/**
