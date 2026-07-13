@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import json
+import os
 from dataclasses import dataclass
+from datetime import datetime
 from math import ceil
+from pathlib import Path
+from uuid import uuid4
 
 import pandas as pd
 from lightgbm import LGBMClassifier, early_stopping
@@ -15,7 +20,7 @@ from sklearn.metrics import (  # type: ignore[import-untyped]
 )
 
 from a_share_quant.data.features import FEATURE_COLUMNS, FeatureLabelBuilder
-from a_share_quant.exceptions import ProviderDataError
+from a_share_quant.exceptions import ProviderDataError, StorageError
 
 
 @dataclass(frozen=True)
@@ -45,6 +50,17 @@ class TrainingResult:
     metrics: dict[str, float]
     test_scores: pd.DataFrame
     best_iteration: int
+
+
+@dataclass(frozen=True)
+class ModelRunResult:
+    """Persisted model, score, and metric artifact locations."""
+
+    model_path: Path
+    test_score_paths: tuple[Path, ...]
+    latest_score_path: Path
+    report_path: Path
+    generated_at: datetime
 
 
 class LightGBMTrainer:
@@ -159,3 +175,63 @@ def split_labeled_frame(frame: pd.DataFrame, config: TemporalSplitConfig) -> Tem
         validation=working.loc[working["trade_date"].isin(validation_keep)].reset_index(drop=True),
         test=working.loc[working["trade_date"].isin(test_dates)].reset_index(drop=True),
     )
+
+
+def persist_training_run(
+    trained: TrainingResult, latest_scores: pd.DataFrame, model_dir: Path, scores_dir: Path, metadata_dir: Path
+) -> ModelRunResult:
+    """Atomically persist the fitted test model, sample-out scores, and metrics report."""
+    model_path = model_dir / "lightgbm_model.txt"
+    model_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_model = model_path.with_name(f".{model_path.name}.{uuid4().hex}.tmp")
+    try:
+        trained.model.booster_.save_model(str(temporary_model))
+        os.replace(temporary_model, model_path)
+    except OSError as error:
+        raise StorageError(f"无法写入 LightGBM 模型: {model_path}") from error
+    score_paths: list[Path] = []
+    working = trained.test_scores.assign(year=trained.test_scores["trade_date"].dt.year)
+    for year, partition in working.groupby("year", sort=True):
+        destination = scores_dir / "test" / f"year={year}" / "data.parquet"
+        _atomic_write_parquet(partition.drop(columns="year"), destination)
+        score_paths.append(destination)
+    latest_path = scores_dir / "latest" / "data.parquet"
+    _atomic_write_parquet(latest_scores, latest_path)
+    generated_at = datetime.now()
+    report_path = metadata_dir / "models" / f"training_report_{generated_at:%Y%m%d_%H%M%S}.json"
+    payload = {
+        "metrics": trained.metrics,
+        "best_iteration": trained.best_iteration,
+        "feature_columns": list(FEATURE_COLUMNS),
+        "sample_counts": {
+            "train": len(trained.split.train),
+            "validation": len(trained.split.validation),
+            "test": len(trained.split.test),
+        },
+        "model_path": str(model_path),
+        "test_score_paths": [str(path) for path in score_paths],
+        "latest_score_path": str(latest_path),
+        "generated_at": generated_at.isoformat(),
+    }
+    _atomic_write_json(payload, report_path)
+    return ModelRunResult(model_path, tuple(score_paths), latest_path, report_path, generated_at)
+
+
+def _atomic_write_parquet(frame: pd.DataFrame, destination: Path) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(f".{destination.stem}.{uuid4().hex}.tmp.parquet")
+    try:
+        frame.to_parquet(temporary, index=False)
+        os.replace(temporary, destination)
+    except (OSError, ValueError) as error:
+        raise StorageError(f"无法写入模型评分: {destination}") from error
+
+
+def _atomic_write_json(payload: dict[str, object], destination: Path) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(f".{destination.stem}.{uuid4().hex}.tmp.json")
+    try:
+        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        os.replace(temporary, destination)
+    except OSError as error:
+        raise StorageError(f"无法写入模型报告: {destination}") from error

@@ -107,3 +107,11 @@ def test_features_command_delegates_config_and_snapshot_path(monkeypatch: pytest
 
     assert main(["features", "--config", "custom.yaml", "--snapshot", "snapshot.parquet"]) == 0
     assert received == {"config": Path("custom.yaml"), "snapshot": Path("snapshot.parquet")}
+
+
+def test_train_command_delegates_config_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    received: list[Path] = []
+    monkeypatch.setattr(cli, "_train", lambda config_path: received.append(config_path) or 0, raising=False)
+
+    assert main(["train", "--config", "custom.yaml"]) == 0
+    assert received == [Path("custom.yaml")]

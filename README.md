@@ -79,6 +79,15 @@ python -m pip install -e .
 
 第一版将当前成分股快照用于全部历史日期，存在历史成分股偏差；标签基于不复权价格，除权除息等公司行为可能影响收益率。
 
+### 训练 LightGBM 并生成评分
+
+```powershell
+.\.venv\Scripts\python.exe -m a_share_quant.cli train --config config.yaml
+```
+
+命令按时间训练、验证和测试：2015–2022 用于训练，2023–2024 用于验证，2025–2026 用于独立测试；每个边界净化 20 个交易日。
+它将模型保存到 `data/models`，测试期每日评分写到 `data/scores/test`，最新交易日评分写到 `data/scores/latest`，指标报告写到 `data/metadata/models`。
+
 ## 测试与检查
 
 ```powershell

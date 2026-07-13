@@ -23,6 +23,8 @@ class AppConfig:
     raw_dir: Path
     clean_dir: Path
     features_dir: Path
+    model_dir: Path
+    scores_dir: Path
     metadata_dir: Path
     quarantine_dir: Path
     max_retries: int
@@ -53,6 +55,8 @@ def load_config(path: Path) -> AppConfig:
             raw_dir=Path(str(storage["raw_dir"])),
             clean_dir=Path(str(storage["clean_dir"])),
             features_dir=Path(str(storage["features_dir"])),
+            model_dir=Path(str(storage["model_dir"])),
+            scores_dir=Path(str(storage["scores_dir"])),
             metadata_dir=Path(str(storage["metadata_dir"])),
             quarantine_dir=Path(str(storage["quarantine_dir"])),
             max_retries=int(source["max_retries"]),

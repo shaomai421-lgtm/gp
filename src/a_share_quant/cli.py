@@ -21,6 +21,7 @@ from a_share_quant.data.downloader import AkShareProvider, DownloadReport, Marke
 from a_share_quant.data.features import FeatureLabelBuilder, FeatureLabelResult
 from a_share_quant.data.integrity import DataIntegrityChecker, QualityReport
 from a_share_quant.exceptions import AShareQuantError, ProviderDataError
+from a_share_quant.modeling import LightGBMTrainer, ModelRunResult, TemporalSplitConfig, persist_training_run
 
 LOGGER = logging.getLogger(__name__)
 
@@ -46,6 +47,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
             )
         if args.command == "features":
             return _features(Path(args.config), args.snapshot)
+        if args.command == "train":
+            return _train(Path(args.config))
         parser.error(f"未知命令: {args.command}")
     except (AShareQuantError, OSError, ValueError, RuntimeError) as error:
         LOGGER.exception("命令执行失败: %s", error)
@@ -72,6 +75,8 @@ def _build_parser() -> argparse.ArgumentParser:
     features = subparsers.add_parser("features", help="Build technical features and 20-day labels")
     features.add_argument("--config", default="config.yaml", help="YAML configuration path")
     features.add_argument("--snapshot", type=Path, default=None, help="Constituent snapshot Parquet path")
+    train = subparsers.add_parser("train", help="Train LightGBM and generate stock scores")
+    train.add_argument("--config", default="config.yaml", help="YAML configuration path")
     return parser
 
 
@@ -128,6 +133,26 @@ def _latest_snapshot_path(metadata_dir: Path) -> Path:
     if not snapshots:
         raise ProviderDataError(f"No constituent snapshot found: {metadata_dir / 'constituents'}")
     return snapshots[-1]
+
+
+def _train(config_path: Path) -> int:
+    config = load_config(config_path)
+    feature_paths = sorted(config.features_dir.rglob("data.parquet"))
+    clean_paths = sorted(config.clean_dir.rglob("data.parquet"))
+    if not feature_paths or not clean_paths:
+        raise ProviderDataError("缺少特征或清洗行情分区，无法训练模型")
+    labeled_frame = pd.concat([pd.read_parquet(path) for path in feature_paths], ignore_index=True)
+    clean_frame = pd.concat([pd.read_parquet(path) for path in clean_paths], ignore_index=True)
+    snapshot = pd.read_parquet(_latest_snapshot_path(config.metadata_dir))
+    if "symbol" not in snapshot.columns:
+        raise ProviderDataError("成分股快照缺少 symbol 字段")
+    symbols = set(snapshot["symbol"].astype("string").str.strip().str.zfill(6))
+    trainer = LightGBMTrainer()
+    trained = trainer.train(labeled_frame, TemporalSplitConfig())
+    latest_scores = trainer.refit_and_score_latest(labeled_frame, clean_frame, symbols, trained)
+    result = persist_training_run(trained, latest_scores, config.model_dir, config.scores_dir, config.metadata_dir)
+    print(json.dumps(_serializable_dict(result), ensure_ascii=False, indent=2))
+    return 0
 
 
 def _batch_clean(raw_dir: Path, clean_dir: Path, quarantine_dir: Path, quality_dir: Path) -> int:
@@ -192,7 +217,9 @@ def _atomic_write_json(payload: dict[str, object], destination: Path) -> None:
         raise RuntimeError(f"无法写入质量报告: {destination}") from error
 
 
-def _serializable_dict(value: DownloadReport | QualityReport | FeatureLabelResult) -> dict[str, object]:
+def _serializable_dict(
+    value: DownloadReport | QualityReport | FeatureLabelResult | ModelRunResult,
+) -> dict[str, object]:
     payload = asdict(value)
     return cast(dict[str, object], json.loads(json.dumps(payload, default=str)))
 

@@ -22,6 +22,8 @@ storage:
   raw_dir: data/raw
   clean_dir: data/clean
   features_dir: data/features
+  model_dir: data/models
+  scores_dir: data/scores
   metadata_dir: data/metadata
   quarantine_dir: data/quarantine
   logs_dir: logs
