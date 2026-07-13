@@ -199,10 +199,24 @@ def persist_training_run(
     _atomic_write_parquet(latest_scores, latest_path)
     generated_at = datetime.now()
     report_path = metadata_dir / "models" / f"training_report_{generated_at:%Y%m%d_%H%M%S}.json"
+    feature_names = trained.model.booster_.feature_name()
+    feature_importance = {
+        importance_type: {
+            feature_name: float(importance)
+            for feature_name, importance in zip(
+                feature_names,
+                trained.model.booster_.feature_importance(importance_type=importance_type),
+                strict=True,
+            )
+        }
+        for importance_type in ("split", "gain")
+    }
     payload = {
         "metrics": trained.metrics,
         "best_iteration": trained.best_iteration,
         "feature_columns": list(FEATURE_COLUMNS),
+        "model_parameters": trained.model.get_params(deep=False),
+        "feature_importance": feature_importance,
         "sample_counts": {
             "train": len(trained.split.train),
             "validation": len(trained.split.validation),

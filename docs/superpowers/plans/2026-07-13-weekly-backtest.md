@@ -67,4 +67,4 @@
 - [x] **Step 2: Run** `python -m pytest`, `ruff check .`, and `python -m mypy` from the project virtual environment.
 - [x] **Step 3: Run** `python -m a_share_quant.cli backtest --config config.yaml` and validate rows, ordering, cash non-negativity, score selection, trade costs, and report fields from real 2025-2026 inputs.
 - [x] **Step 4: Append** the exact commands and outcomes to `docs/test-results.md`; confirm generated outputs are ignored.
-- [ ] **Step 5: Commit** documentation and verification records.
+- [x] **Step 5: Commit** documentation and verification records.

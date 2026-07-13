@@ -115,3 +115,5 @@ The command reads only `data/scores/test` (the independent 2025–2026 test-peri
 Generated files are not committed: `data/backtests/run_<timestamp>/` contains daily NAV, executed trades, daily holdings, and skipped orders; `data/metadata/backtests/` contains return, annualized return, maximum drawdown, commission, stamp-duty, fill-count, and skipped-order metrics.
 
 The simulator applies 0.03% commission per side (5 CNY minimum), 0.05% sell stamp duty, and 0.1% adverse slippage. It skips a buy when the next-session opening price is at the upper daily limit, skips a sell at the lower daily limit, and skips either side for a missing bar (suspension). The first version uses 10% limits for ordinary A shares and 20% for `300` and `688` board symbols; it has no ST-status data, intraday data, historical constituent snapshots, or corporate-action-adjusted prices.
+
+The LightGBM training report in `data/metadata/models/` records model parameters, split/gain feature importance for all eight registered features, time-split sample counts, and test metrics.

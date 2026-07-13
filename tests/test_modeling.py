@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -97,6 +98,10 @@ def test_persist_training_run_writes_model_scores_and_report(tmp_path: Path) -> 
     assert result.test_score_paths
     assert result.latest_score_path.exists()
     assert result.report_path.exists()
+    report = json.loads(result.report_path.read_text(encoding="utf-8"))
+    assert report["model_parameters"]["objective"] == "binary"
+    assert set(report["feature_importance"]) == {"split", "gain"}
+    assert set(report["feature_importance"]["split"]) == set(trained.model.feature_name_)
 
 
 def _clean_bars() -> pd.DataFrame:

@@ -23,3 +23,4 @@
 | 回测配置、CLI 与落盘 | `.venv\\Scripts\\python.exe -m pytest tests/test_backtesting.py tests/test_config.py tests/test_cli.py -q` | 11 passed |
 | 真实数据回测 | `.venv\\Scripts\\python.exe -m a_share_quant.cli backtest --config config.yaml` | 349 个交易日；2025-01-02 至 2026-06-15；1,341 笔成交；9 笔涨停跳过订单；期末净值 1,797,139.10 元；总收益 79.7139%；年化收益 52.6947%；最大回撤 -26.7213% |
 | 最终全量验证 | `.venv\\Scripts\\python.exe -m pytest -q`；`.venv\\Scripts\\ruff.exe check .`；`.venv\\Scripts\\python.exe -m mypy` | 31 passed；All checks passed；Success: no issues found in 11 source files |
+| 训练报告完整性与最终真实验证 | `.venv\\Scripts\\python.exe -m a_share_quant.cli train --config config.yaml`；`.venv\\Scripts\\python.exe -m a_share_quant.cli backtest --config config.yaml` | 训练报告含模型参数及 8 个特征的 split/gain 重要性；回测 349 个交易日、1,341 笔成交、9 笔涨停跳过订单；期末净值 1,797,139.10 元；最终全量检查仍为 31 passed、Ruff/Mypy 通过 |
