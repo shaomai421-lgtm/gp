@@ -1,0 +1,74 @@
+# A股个人量化选股项目
+
+这是第一版的数据底座。它下载沪深300（000300）和中证500（000905）的最新成分股快照、获取自 2015-01-01 起的 A 股日线、保存 Parquet，并提供清洗与完整性检查。
+
+当前不实现 LightGBM 模型训练、未来 20 日收益标签、周度调仓回测或实盘交易。`requirements.txt` 保留 LightGBM 依赖，为下一阶段准备。
+
+## 环境准备（Windows）
+
+已验证本机可使用 Python 3.12。请在项目根目录执行：
+
+```powershell
+D:\pythonppp\python.exe -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+如果 PowerShell 阻止激活脚本，可以不激活，直接使用后文的 `.venv\Scripts\python.exe`。
+
+## 配置
+
+根目录的 `config.yaml` 包含：
+
+- 股票池：沪深300 与中证500；每次下载保存“最新成分股”快照。
+- 行情：起点为 2015-01-01，日频、不复权。
+- 存储：原始数据在 `data/raw`，清洗后数据在 `data/clean`，下载清单与成分股快照在 `data/metadata`。
+- 重试：每个股票最多 3 次，失败代码写入下载清单。
+- 预留回测默认值：佣金、印花税、滑点、停牌与涨跌停限制；本版本不会执行回测。
+
+## 运行
+
+### 下载成分股与日线
+
+```powershell
+.\.venv\Scripts\python.exe -m a_share_quant.cli download --config config.yaml
+```
+
+该命令会访问 AkShare，并下载约 800 只股票的多年日线数据，首次运行可能耗时较长。下载成功的原始数据按照 `symbol=<代码>/year=<年份>/data.parquet` 分区写入；单只股票失败不会删除已下载的数据，失败代码会写入 `data/metadata/manifests`。
+
+### 清洗一个原始 Parquet 分区
+
+```powershell
+.\.venv\Scripts\python.exe -m a_share_quant.cli clean `
+  --input data/raw/symbol=000001/year=2024/data.parquet `
+  --output data/clean/symbol=000001/year=2024/data.parquet `
+  --quarantine data/quarantine/symbol=000001/year=2024/data.parquet
+```
+
+清洗会将 AkShare 中文字段转为稳定英文列：`trade_date`、`symbol`、`open`、`high`、`low`、`close`、`volume`、`amount`。重复记录被移除；不可解析值和不符合 OHLC 关系的记录保存到隔离文件。
+
+### 检查清洗结果
+
+```powershell
+.\.venv\Scripts\python.exe -m a_share_quant.cli check `
+  --input data/clean/symbol=000001/year=2024/data.parquet
+```
+
+命令输出 JSON 质量报告。以下问题会返回失败状态：缺列/空值、重复的 `symbol + trade_date`、未来日期、未排序交易日和无效 OHLC。内部交易日缺口以警告报告，因为它可能由停牌造成。
+
+## 测试与检查
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest
+.\.venv\Scripts\ruff check .
+.\.venv\Scripts\python.exe -m mypy
+```
+
+逐模块与最终验证结果记录在 `docs/test-results.md`。
+
+## 数据与限制
+
+- AkShare 是外部数据源，可能限流、网络异常或调整字段；下载器会记录失败并保留成功分区。
+- 成分股只保存当前快照；历史时点的指数成分需要后续接入额外数据源，以避免历史成分偏差。
+- 不复权日线适合作为未来交易约束检查的基础；复权价格、特征、标签、模型和回测均属于下一阶段。

@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.py[cod]
+data/raw/**
+data/clean/**
+data/metadata/**
+data/quarantine/**
+logs/**
+!data/**/.gitkeep
+!logs/.gitkeep

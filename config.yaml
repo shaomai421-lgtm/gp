@@ -1,0 +1,44 @@
+project:
+  name: a-share-quant
+  timezone: Asia/Shanghai
+source:
+  provider: akshare
+  timeout_seconds: 20
+  max_retries: 3
+  retry_delay_seconds: 1.0
+universe:
+  indices:
+    - code: "000300"
+      name: 沪深300
+    - code: "000905"
+      name: 中证500
+  snapshot_mode: latest
+market_data:
+  start_date: "2015-01-01"
+  end_date: null
+  period: daily
+  adjust: ""
+storage:
+  raw_dir: data/raw
+  clean_dir: data/clean
+  metadata_dir: data/metadata
+  quarantine_dir: data/quarantine
+  logs_dir: logs
+quality:
+  required_columns:
+    - trade_date
+    - symbol
+    - open
+    - high
+    - low
+    - close
+    - volume
+    - amount
+  allow_zero_volume: true
+backtest_defaults:
+  commission_rate: 0.0003
+  minimum_commission: 5.0
+  sell_stamp_duty_rate: 0.0005
+  slippage_rate: 0.001
+  skip_suspended_orders: true
+  skip_limit_locked_orders: true
