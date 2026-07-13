@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
@@ -71,3 +73,20 @@ def test_build_frame_rejects_missing_columns_and_duplicate_keys() -> None:
         FeatureLabelBuilder().build_frame(frame.drop(columns="amount"), {"000001"})
     with pytest.raises(ProviderDataError, match="重复"):
         FeatureLabelBuilder().build_frame(pd.concat([frame, frame.iloc[[0]]]), {"000001"})
+
+
+def test_build_writes_year_partition_report_and_manifest(tmp_path: Path) -> None:
+    from a_share_quant.data.features import FeatureLabelBuilder
+
+    clean_path = tmp_path / "clean" / "symbol=000001" / "year=2024" / "data.parquet"
+    clean_path.parent.mkdir(parents=True)
+    _bars().to_parquet(clean_path, index=False)
+
+    result = FeatureLabelBuilder(metadata_dir=tmp_path / "metadata").build(
+        tmp_path / "clean", {f"{number:06d}" for number in range(1, 6)}, tmp_path / "features"
+    )
+
+    assert result.output_paths == (tmp_path / "features" / "year=2024" / "data.parquet",)
+    assert pd.read_parquet(result.output_paths[0])["target_top_20pct"].isin([0, 1]).all()
+    assert result.report_path.exists()
+    assert result.manifest_path.exists()
